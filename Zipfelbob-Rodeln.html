@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Zipfelbob-Rodeln</title>
+<meta name="claude:search" content="Kleines Browserspiel: Ein Mädchen rodelt auf einem pinken Zipfelbob einen verschneiten Berg hinunter, weicht Schneemännern, Tannen und Schneekatzen aus und sammelt Schneeflocken. Steuerung per Pfeiltasten, A/D oder Wischen. Erinnert an Endless-Runner und Ski-Free.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#cfe3f2;--fg:#1d3c5a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1d2e;--fg:#cfe3f2}}
+:root[data-theme="dark"]{--bg:#0f1d2e;--fg:#cfe3f2}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:"Trebuchet MS","Segoe UI",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+canvas{display:block;touch-action:none;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.25);width:min(94vw,calc((100vh - 60px) * .656));height:auto;max-height:calc(100vh - 60px)}
+p{margin:0;font-size:14px;text-align:center;padding:0 12px}
+</style>
+</head>
+<body>
+<canvas id="g" width="420" height="640" aria-label="Zipfelbob-Spiel"></canvas>
+<p>Steuern mit ← → oder A / D, am Handy mit dem Finger ziehen.</p>
+<script>
+const c=document.getElementById('g'),x=c.getContext('2d'),W=420,H=640;
+const FONT='"Trebuchet MS","Segoe UI",sans-serif';
+let state='start',P,items,trail,bumps,parts,speed,dist,flakes,lives,inv,nextRow,target,best=0,keys={l:0,r:0},down=false,t=0,endAt=0,last=0;
+try{best=+localStorage.getItem('zb-best')||0}catch(e){}
+bumps=Array.from({length:40},()=>({x:Math.random()*W,y:Math.random()*H,r:6+Math.random()*14}));
+
+function reset(){
+  P={x:W/2,y:170,vx:0};target=W/2;items=[];trail=[];parts=[];
+  speed=230;dist=0;flakes=0;lives=3;inv=0;nextRow=0;
+}
+function start(){reset();state='play'}
+function rnd(a,b){return a+Math.random()*(b-a)}
+
+function spawnRow(){
+  const y=H+70,r=Math.random();
+  const obstacle=()=>{
+    const k=['tree','snowman','cat'][Math.floor(Math.random()*3)];
+    items.push({k,x:rnd(34,W-34),y,r:k==='tree'?20:k==='snowman'?19:15});
+  };
+  if(r<.5||r>.8)obstacle();
+  if(dist>1500&&Math.random()<.5)obstacle();
+  if(r>=.3){
+    const x0=rnd(60,W-60),dir=Math.random()<.5?1:-1;
+    for(let i=0;i<5;i++)items.push({k:'flake',x:Math.min(W-20,Math.max(20,x0+Math.sin(i*1.1)*40*dir)),y:y+40+i*34,r:14});
+  }
+}
+
+function hit(){
+  lives--;inv=1.6;speed=Math.max(230,speed*.65);
+  for(let i=0;i<18;i++)parts.push({x:P.x,y:P.y,vx:rnd(-120,120),vy:rnd(-60,120),l:.7,c:'#fff',s:rnd(2,5)});
+  if(lives<=0){
+    state='over';endAt=performance.now()+600;
+    if(flakes>best){best=flakes;try{localStorage.setItem('zb-best',best)}catch(e){}}
+  }
+}
+
+function update(dt){
+  t+=dt;
+  if(state!=='play'){bumps.forEach(b=>{b.y-=80*dt;if(b.y<-20)b.y=H+20});return}
+  const dir=keys.r-keys.l;
+  if(dir)target+=dir*430*dt;
+  target=Math.max(26,Math.min(W-26,target));
+  const px=P.x;P.x+=(target-P.x)*Math.min(1,dt*9);P.vx=(P.x-px)/dt;
+  speed=Math.min(520,speed+dt*6);
+  dist+=speed*dt/10;
+  inv=Math.max(0,inv-dt);
+  const dy=speed*dt;
+  bumps.forEach(b=>{b.y-=dy;if(b.y<-20){b.y=H+20;b.x=Math.random()*W}});
+  trail.forEach(p=>p.y-=dy);trail=trail.filter(p=>p.y>-10);
+  trail.push({x:P.x,y:P.y+16});
+  nextRow-=dy;
+  if(nextRow<=0){spawnRow();nextRow=rnd(130,190)-Math.min(60,dist/40)}
+  for(const o of items){
+    o.y-=dy;
+    if(o.dead)continue;
+    const oy=o.k==='flake'?o.y:o.y+8;
+    const d=Math.hypot(o.x-P.x,oy-P.y);
+    if(o.k==='flake'){
+      if(d<o.r+16){o.dead=true;flakes++;
+        for(let i=0;i<6;i++)parts.push({x:o.x,y:o.y,vx:rnd(-90,90),vy:rnd(-90,90),l:.5,c:'#4aa8e8',s:3})}
+    }else if(!inv&&d<o.r+11){o.dead=true;hit()}
+  }
+  items=items.filter(o=>o.y>-90&&!(o.dead&&o.k==='flake'));
+  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt});parts=parts.filter(p=>p.l>0);
+}
+
+/* ---------- Zeichnen ---------- */
+function snowOutline(){x.strokeStyle='#b4cde4';x.lineWidth=2}
+function drawTree(o){
+  x.save();x.translate(o.x,o.y);
+  x.fillStyle='#7a4e2d';x.fillRect(-4,12,8,12);
+  for(let i=0;i<3;i++){
+    const y0=-46+i*18,hw=17+i*6;
+    x.fillStyle='#2f7d4f';x.beginPath();x.moveTo(0,y0);x.lineTo(-hw,y0+30);x.lineTo(hw,y0+30);x.closePath();x.fill();
+    x.fillStyle='#fff';x.beginPath();x.moveTo(0,y0);x.lineTo(-hw*.45,y0+13);x.lineTo(-hw*.1,y0+10);x.lineTo(hw*.2,y0+15);x.lineTo(hw*.45,y0+13);x.closePath();x.fill();
+  }
+  x.restore();
+}
+function drawSnowman(o){
+  x.save();x.translate(o.x,o.y);snowOutline();x.fillStyle='#fff';
+  [[0,10,17],[0,-10,12.5],[0,-26,9]].forEach(([a,b,r])=>{x.beginPath();x.arc(a,b,r,0,7);x.fill();x.stroke()});
+  x.fillStyle='#222';x.fillRect(-8,-40,16,6);x.fillRect(-5,-49,10,10);
+  x.beginPath();x.arc(-3,-28,1.4,0,7);x.arc(3,-28,1.4,0,7);x.fill();
+  x.fillStyle='#ff8a2a';x.beginPath();x.moveTo(0,-26);x.lineTo(11,-23);x.lineTo(0,-22);x.fill();
+  x.fillStyle='#d6336c';x.fillRect(-10,-19,20,4);
+  x.fillStyle='#222';[-4,3,10].forEach(y=>{x.beginPath();x.arc(0,y,1.5,0,7);x.fill()});
+  x.restore();
+}
+function drawCat(o){
+  x.save();x.translate(o.x,o.y);snowOutline();x.fillStyle='#fff';
+  x.beginPath();x.ellipse(0,8,16,10,0,0,7);x.fill();x.stroke();
+  x.beginPath();x.moveTo(12,6);x.quadraticCurveTo(26,2,22,-10);x.lineWidth=5;x.strokeStyle='#fff';x.stroke();
+  x.lineWidth=2;x.strokeStyle='#b4cde4';
+  x.beginPath();x.arc(0,-4,10,0,7);x.fill();x.stroke();
+  [-1,1].forEach(s=>{x.beginPath();x.moveTo(s*10,-8);x.lineTo(s*8,-20);x.lineTo(s*2,-12);x.closePath();x.fill();x.stroke()});
+  x.fillStyle='#3b8fd4';x.beginPath();x.arc(-4,-5,1.8,0,7);x.arc(4,-5,1.8,0,7);x.fill();
+  x.fillStyle='#ff8fb0';x.beginPath();x.moveTo(-2,-1);x.lineTo(2,-1);x.lineTo(0,2);x.fill();
+  x.restore();
+}
+function drawFlake(o){
+  x.save();x.translate(o.x,o.y);x.rotate(t*1.2+o.y*.02);
+  x.fillStyle='rgba(255,255,255,.8)';x.beginPath();x.arc(0,0,13,0,7);x.fill();
+  x.strokeStyle='#3d9be0';x.lineWidth=2.4;x.lineCap='round';
+  for(let i=0;i<6;i++){
+    x.rotate(Math.PI/3);x.beginPath();x.moveTo(0,0);x.lineTo(0,-10);
+    x.moveTo(0,-5);x.lineTo(-3.5,-8.5);x.moveTo(0,-5);x.lineTo(3.5,-8.5);x.stroke();
+  }
+  x.restore();
+}
+function drawPlayer(){
+  if(inv>0&&Math.floor(inv*10)%2)return;
+  x.save();x.translate(P.x,P.y);x.rotate(Math.max(-.45,Math.min(.45,P.vx/500)));
+  // Schal
+  x.strokeStyle='#ffd43b';x.lineWidth=6;x.lineCap='round';
+  x.beginPath();x.moveTo(0,-8);
+  for(let i=1;i<=4;i++)x.lineTo(Math.sin(t*14+i)*5,-8-i*7);
+  x.stroke();
+  // Zipfelbob
+  x.fillStyle='#e0408a';x.beginPath();x.moveTo(0,-30);x.lineTo(-5,-22);x.lineTo(5,-22);x.fill(); // Zipfel
+  x.fillStyle='#ff6fb5';x.strokeStyle='#c2307a';x.lineWidth=2.5;
+  x.beginPath();x.roundRect(-14,-24,28,50,12);x.fill();x.stroke();
+  x.beginPath();x.arc(0,26,6,0,Math.PI);x.fillStyle='#ff9ccd';x.fill();
+  // Beine/Arme
+  x.fillStyle='#6a4fc7';
+  x.beginPath();x.ellipse(-8,10,4,10,0,0,7);x.ellipse(8,10,4,10,0,0,7);x.fill();
+  // Körper
+  x.fillStyle='#4aa8e8';x.beginPath();x.ellipse(0,-4,11,12,0,0,7);x.fill();
+  x.fillStyle='#4aa8e8';x.beginPath();x.ellipse(-12,2,3.5,9,.3,0,7);x.ellipse(12,2,3.5,9,-.3,0,7);x.fill();
+  // Zöpfe + Kopf mit Mütze
+  x.fillStyle='#8a4b24';x.beginPath();x.arc(-10,-6,3.5,0,7);x.arc(10,-6,3.5,0,7);x.fill();
+  x.fillStyle='#ffd9b8';x.beginPath();x.arc(0,-8,8,0,7);x.fill();
+  x.fillStyle='#fff';x.beginPath();x.arc(0,-10,8.5,Math.PI,0);x.fill();
+  x.fillStyle='#ff6fb5';x.beginPath();x.arc(0,-11,8.5,Math.PI*1.1,Math.PI*1.9);x.fill();
+  x.fillStyle='#fff';x.beginPath();x.arc(0,-19,4,0,7);x.fill();
+  x.fillStyle='#2b2b2b';x.beginPath();x.arc(-3,-7,1.2,0,7);x.arc(3,-7,1.2,0,7);x.fill();
+  x.restore();
+}
+function text(s,px,py,size,col,align,w){
+  x.font=(w||'bold')+' '+size+'px '+FONT;x.textAlign=align||'center';x.fillStyle=col;x.fillText(s,px,py);
+}
+function panel(h){
+  x.fillStyle='rgba(255,255,255,.88)';x.beginPath();x.roundRect(30,H/2-h/2,W-60,h,20);x.fill();
+  x.strokeStyle='#b4cde4';x.lineWidth=3;x.stroke();
+}
+
+function draw(){
+  const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#f4faff');g.addColorStop(1,'#d9eaf7');
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.fillStyle='rgba(180,205,228,.35)';
+  bumps.forEach(b=>{x.beginPath();x.ellipse(b.x,b.y,b.r*1.6,b.r*.6,0,0,7);x.fill()});
+  // Spur
+  if(trail.length>1){
+    x.strokeStyle='rgba(120,160,200,.45)';x.lineWidth=2.5;x.lineCap='round';
+    [-6,6].forEach(o=>{x.beginPath();trail.forEach((p,i)=>i?x.lineTo(p.x+o,p.y):x.moveTo(p.x+o,p.y));x.stroke()});
+  }
+  const sorted=[...items].sort((a,b)=>a.y-b.y);
+  sorted.forEach(o=>{({tree:drawTree,snowman:drawSnowman,cat:drawCat,flake:drawFlake})[o.k](o)});
+  if(state!=='start')drawPlayer();
+  parts.forEach(p=>{x.globalAlpha=Math.max(0,p.l*1.6);x.fillStyle=p.c;x.beginPath();x.arc(p.x,p.y,p.s,0,7);x.fill()});
+  x.globalAlpha=1;
+  if(state==='play'){
+    for(let i=0;i<3;i++)text('♥',24+i*26,38,26,i<lives?'#e0408a':'rgba(120,160,200,.5)','center');
+    text('❄ '+flakes,W-18,38,26,'#2a7fc0','right');
+    text(Math.floor(dist)+' m',W/2,38,20,'#4d6f8f','center','normal');
+  }
+  if(state==='start'){
+    panel(250);
+    text('Zipfelbob-Rodeln',W/2,H/2-60,34,'#d6338a');
+    text('Weiche Tannen, Schneemännern',W/2,H/2-18,17,'#1d3c5a','center','normal');
+    text('und Schneekatzen aus und sammle',W/2,H/2+4,17,'#1d3c5a','center','normal');
+    text('so viele Schneeflocken wie möglich!',W/2,H/2+26,17,'#1d3c5a','center','normal');
+    text('Tippen oder Leertaste zum Starten',W/2,H/2+75,17,'#2a7fc0');
+    if(best)text('Rekord: '+best+' Flocken',W/2,H/2+100,15,'#4d6f8f','center','normal');
+  }
+  if(state==='over'){
+    panel(250);
+    text('Geschafft!',W/2,H/2-55,36,'#d6338a');
+    text('❄ '+flakes+' Schneeflocken',W/2,H/2-8,24,'#2a7fc0');
+    text(Math.floor(dist)+' Meter gerodelt',W/2,H/2+22,18,'#1d3c5a','center','normal');
+    text(flakes>=best&&flakes>0?'Neuer Rekord!':'Rekord: '+best,W/2,H/2+50,18,'#d6338a');
+    text('Tippen oder Leertaste für noch eine Fahrt',W/2,H/2+88,16,'#2a7fc0');
+  }
+}
+
+function loop(ts){
+  const dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+  update(dt);draw();requestAnimationFrame(loop);
+}
+function act(){
+  if(state==='start'||(state==='over'&&performance.now()>endAt))start();
+}
+function pt(e){const r=c.getBoundingClientRect();target=(e.clientX-r.left)/r.width*W}
+c.addEventListener('pointerdown',e=>{down=true;pt(e);act()});
+c.addEventListener('pointermove',e=>{if(down&&state==='play')pt(e)});
+addEventListener('pointerup',()=>down=false);
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft'||k==='a')keys.l=1;
+  else if(k==='arrowright'||k==='d')keys.r=1;
+  else if(k===' '||k==='enter')act();
+  else return;
+  e.preventDefault();
+});
+addEventListener('keyup',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='arrowleft'||k==='a')keys.l=0;
+  if(k==='arrowright'||k==='d')keys.r=0;
+});
+reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
