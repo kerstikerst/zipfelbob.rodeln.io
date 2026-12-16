@@ -204,13 +204,13 @@ function sfx(k){
     tone('sine',2093,2093,.9,.16);tone('sine',5777,5777,.35,.05);tone('sine',3136,3136,.6,.07,.02);tone('sine',2637,2637,.7,.08,.09)}
   else if(k==='cat'){ // Miau, miau
     hiss(.7,.5);tone('sawtooth',320,200,.45,.12,.05,800)}
-  else if(k==='tree'){ // Hööö
+  else if(k==='tree'){ // Ouch
     { // tiefes Doing
     tone('sine',200,620,.09,.6,0);tone('sine',620,260,.3,.6,.09);
     tone('sine',260,480,.12,.5,.39);tone('sine',480,230,.3,.5,.51);tone('sine',230,350,.1,.4,.81);tone('sine',350,200,.3,.4,.91);
     tone('triangle',400,1240,.09,.2,0);tone('triangle',1240,520,.3,.2,.09);tone('triangle',520,960,.12,.15,.39);tone('triangle',960,460,.3,.15,.51)}}
-  else if(k==='snowman'){ // Hui hui
-    if(!say('Ho',.9)){tone('sawtooth',380,300,.2,.35,0,1000);tone('sawtooth',300,200,.3,.35,.25,800)}}
+  else if(k==='snowman'){ // 
+    if(!say('ouch',.9)){tone('sawtooth',380,300,.2,.35,0,1000);tone('sawtooth',300,200,.3,.35,.25,800)}}
 }
 function toggleMute(){
   muted=!muted;audio();
